@@ -13,7 +13,7 @@ export default function MainLayout({
       <div className="flex flex-col min-h-screen">
         <Navbar />
         <main className="flex-grow">{children}</main>
-        <Toaster /> {/* This component now comes from sonner */}
+        <Toaster position="top-center" richColors  /> {/* This component now comes from sonner */}
       </div>
     </AuthProvider>
   );

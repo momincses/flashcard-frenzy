@@ -202,7 +202,7 @@ function GameComponent({
     if (result.success) {
       if (result.correct || result.allIncorrect) {
         // Show loading state when transitioning
-        setIsCardTransitioning(true);
+        // setIsCardTransitioning(true);
         
         if (result.correct) {
           toast.success("Correct! Moving to next question.");
