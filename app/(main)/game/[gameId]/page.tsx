@@ -1,4 +1,5 @@
 // app/(main)/game/[gameId]/page.tsx
+
 'use client';
 
 import React, { useEffect, useState, useCallback, useRef } from "react";
@@ -38,6 +39,57 @@ type Participant = {
   score: number;
 };
 
+// -------------------- Loading Skeleton --------------------
+function QuestionSkeleton() {
+  return (
+    <div className="w-full max-w-md text-center animate-pulse">
+      {/* Scoreboard skeleton */}
+      <div className="mb-4 p-2 border rounded-lg bg-gray-100">
+        <div className="h-5 bg-gray-200 rounded mb-2 w-20"></div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 bg-gray-200 rounded-full"></div>
+              <div className="h-4 bg-gray-200 rounded w-16"></div>
+            </div>
+            <div className="h-4 bg-gray-200 rounded w-8"></div>
+          </div>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 bg-gray-200 rounded-full"></div>
+              <div className="h-4 bg-gray-200 rounded w-16"></div>
+            </div>
+            <div className="h-4 bg-gray-200 rounded w-8"></div>
+          </div>
+        </div>
+      </div>
+
+      {/* Timer skeleton */}
+      <div className="mb-4">
+        <div className="h-6 bg-gray-200 rounded mb-2 w-20 mx-auto"></div>
+        <div className="h-8 bg-gray-200 rounded-full w-16 mx-auto"></div>
+      </div>
+
+      {/* Question header skeleton */}
+      <div className="h-8 bg-gray-200 rounded mb-4 w-48 mx-auto"></div>
+
+      {/* Image skeleton */}
+      <div className="mx-auto mb-4 bg-gray-200 rounded-lg w-full h-64"></div>
+
+      {/* Answer options skeleton */}
+      <div className="grid grid-cols-2 gap-4">
+        <div className="h-16 bg-gray-200 rounded"></div>
+        <div className="h-16 bg-gray-200 rounded"></div>
+        <div className="h-16 bg-gray-200 rounded"></div>
+        <div className="h-16 bg-gray-200 rounded"></div>
+      </div>
+
+      {/* Loading text */}
+      <div className="mt-4 text-gray-500 text-sm">Loading next question...</div>
+    </div>
+  );
+}
+
 // -------------------- Scoreboard --------------------
 function Scoreboard({ participants }: { participants: Participant[] }) {
   return (
@@ -62,7 +114,6 @@ function Scoreboard({ participants }: { participants: Participant[] }) {
 }
 
 // -------------------- Game Component --------------------
-// Fixed GameComponent with proper real-time synchronization
 function GameComponent({
   gameId,
   participants,
@@ -85,6 +136,9 @@ function GameComponent({
   const [timeLeft, setTimeLeft] = useState(30);
   const [timerActive, setTimerActive] = useState(true);
   const [hasUserAnsweredThisRound, setHasUserAnsweredThisRound] = useState(false);
+  
+  // Add loading state for card transitions
+  const [isCardTransitioning, setIsCardTransitioning] = useState(false);
 
   // Use the latest game state values
   const currentCardIndex = gameState?.currentCardIndex ?? 0;
@@ -106,7 +160,7 @@ function GameComponent({
     clearTimer();
     setTimeLeft(30);
     setTimerActive(true);
-    
+   
     const tick = (remaining: number) => {
       if (remaining <= 0) {
         setTimeLeft(0);
@@ -115,45 +169,49 @@ function GameComponent({
         toast.error("Time's up! Moving to next question.");
         return;
       }
-      
+     
       setTimeLeft(remaining);
       timerRef.current = setTimeout(() => tick(remaining - 1), 1000);
     };
-    
+   
     tick(30);
   }, [gameId, clearTimer]);
 
   // Handle answer submission
   const handleAnswer = async (answer: string) => {
-    if (hasUserAnsweredThisRound || !user || selectedAnswer || !timerActive) {
-      console.log("Answer blocked:", { hasUserAnsweredThisRound, user: !!user, selectedAnswer, timerActive });
+    if (hasUserAnsweredThisRound || !user || selectedAnswer || !timerActive || isCardTransitioning) {
+      console.log("Answer blocked:", { hasUserAnsweredThisRound, user: !!user, selectedAnswer, timerActive, isCardTransitioning });
       return;
     }
-    
+   
     const currentCard = cards[currentCardIndex];
     if (!currentCard) {
       console.error("No current card found for index:", currentCardIndex);
       return;
     }
-    
+   
     console.log("Submitting answer:", { answer, cardId: currentCard.id, currentCardIndex });
-    
+   
     setSelectedAnswer(answer);
     setHasUserAnsweredThisRound(true);
-    
+   
     const result = await submitAnswer(gameId, user.id, currentCard.id, answer);
-    
+   
     console.log("Submit answer result:", result);
-    
+   
     if (result.success) {
-      if (result.correct) {
-        toast.success("Correct! Moving to next question.");
+      if (result.correct || result.allIncorrect) {
+        // Show loading state when transitioning
+        setIsCardTransitioning(true);
+        
+        if (result.correct) {
+          toast.success("Correct! Moving to next question.");
+        } else {
+          toast.error("All players answered incorrectly. Moving to next question.");
+        }
         clearTimer();
       } else {
-        if (result.allIncorrect) {
-          toast.error("All players answered incorrectly. Moving to next question.");
-          clearTimer();
-        } else if (result.waitingForOthers) {
+        if (result.waitingForOthers) {
           toast.error("Incorrect! Waiting for other players.");
         }
       }
@@ -165,16 +223,22 @@ function GameComponent({
     }
   };
 
-  // Reset state when card changes - IMPROVED
+  // Reset state when card changes - IMPROVED WITH LOADING STATE
   useEffect(() => {
     if (previousCardIndexRef.current !== currentCardIndex) {
       console.log("Card changed from", previousCardIndexRef.current, "to", currentCardIndex);
+     
+      // Show loading skeleton briefly for smooth transition
+      setIsCardTransitioning(true);
       
-      // Reset UI state for new question
-      setSelectedAnswer(null);
-      setHasUserAnsweredThisRound(false);
-      startTimer();
-      
+      // Reset UI state for new question after a brief delay
+      setTimeout(() => {
+        setSelectedAnswer(null);
+        setHasUserAnsweredThisRound(false);
+        setIsCardTransitioning(false);
+        startTimer();
+      }, 500); // Small delay to show loading state
+     
       previousCardIndexRef.current = currentCardIndex;
     }
   }, [currentCardIndex, startTimer]);
@@ -182,7 +246,7 @@ function GameComponent({
   // Listen for real-time game state changes - CRITICAL FIX
   useEffect(() => {
     console.log("Setting up real-time listener for game:", gameId);
-    
+   
     const channel = supabase
       .channel(`game-realtime-${gameId}`)
       .on(
@@ -198,10 +262,16 @@ function GameComponent({
           console.log("Previous game state:", gameState);
           console.log("New game state:", payload.new);
           console.log("Current card index changed from", gameState?.currentCardIndex, "to", payload.new.currentCardIndex);
-          
+         
+          // If this is a card advancement, show loading state first
+          if (payload.new.currentCardIndex !== gameState?.currentCardIndex) {
+            console.log("Card index changed - showing loading state");
+            setIsCardTransitioning(true);
+          }
+         
           // Force immediate state update
           setGameState(payload.new);
-          
+         
           // If this is a card advancement, also refresh the entire game data
           if (payload.new.currentCardIndex !== gameState?.currentCardIndex) {
             console.log("Card index changed - refreshing game data");
@@ -234,6 +304,7 @@ function GameComponent({
   }, [clearTimer]);
 
   if (cards.length === 0) return <div>Loading questions...</div>;
+  
   if (currentCardIndex >= cards.length) {
     clearTimer();
     return (
@@ -244,31 +315,37 @@ function GameComponent({
     );
   }
 
+  // Show loading skeleton during card transitions
+  if (isCardTransitioning) {
+    return <QuestionSkeleton />;
+  }
+
   const currentCard = cards[currentCardIndex];
-  
+ 
   if (!currentCard) {
     console.error("Current card not found:", { currentCardIndex, cardsLength: cards.length });
-    return <div>Loading question {currentCardIndex + 1}...</div>;
+    return <QuestionSkeleton />;
   }
 
   return (
     <div className="w-full max-w-md text-center">
       <Scoreboard participants={participants} />
-      
+     
       {/* Debug info - KEEP THIS DURING TESTING */}
       <div className="mb-2 p-2 text-xs text-gray-600 bg-yellow-50 rounded">
         <div>Card {currentCardIndex + 1} of {cards.length}</div>
         <div>Card ID: {currentCard.id}</div>
         <div>Has Answered: {hasUserAnsweredThisRound ? 'Yes' : 'No'}</div>
         <div>Timer Active: {timerActive ? 'Yes' : 'No'}</div>
+        <div>Transitioning: {isCardTransitioning ? 'Yes' : 'No'}</div>
       </div>
-      
+     
       {/* Timer */}
       <div className="mb-4">
         <div className="text-lg font-semibold mb-2">Time Left</div>
         <div className={`text-3xl font-bold ${
-          timeLeft <= 10 ? 'text-red-500' : 
-          timeLeft <= 20 ? 'text-yellow-500' : 
+          timeLeft <= 10 ? 'text-red-500' :
+          timeLeft <= 20 ? 'text-yellow-500' :
           'text-green-500'
         }`}>
           {timeLeft}s
@@ -278,29 +355,29 @@ function GameComponent({
       <h2 className="text-2xl font-bold mb-4">
         Question {currentCardIndex + 1} of {cards.length}
       </h2>
-      
+     
       {/* Status message */}
       {hasUserAnsweredThisRound && (
         <div className="mb-4 p-2 bg-gray-100 rounded-lg">
-          {hasUserAnsweredIncorrectly 
-            ? "You answered incorrectly. Waiting for others..." 
+          {hasUserAnsweredIncorrectly
+            ? "You answered incorrectly. Waiting for others..."
             : "Answer submitted. Waiting for results..."}
         </div>
       )}
-      
+     
       <img
         src={currentCard.questionImageUrl}
         alt="Sign language question"
         className="mx-auto mb-4 border rounded-lg max-w-full h-auto"
         key={`question-${currentCardIndex}-${currentCard.id}`}
       />
-      
+     
       <div className="grid grid-cols-2 gap-4">
         {currentCard.options?.map((option, idx) => {
           const isCorrect = option === currentCard.correctAnswer;
           const isSelected = option === selectedAnswer;
           const showResults = selectedAnswer !== null || !timerActive;
-          const isDisabled = hasUserAnsweredThisRound || !timerActive || timeLeft === 0;
+          const isDisabled = hasUserAnsweredThisRound || !timerActive || timeLeft === 0 || isCardTransitioning;
 
           let buttonClass = "";
           if (showResults) {
@@ -314,7 +391,9 @@ function GameComponent({
               buttonClass = "bg-gray-200 text-gray-600";
             }
           } else {
-            buttonClass = "bg-blue-500 hover:bg-blue-600 text-white";
+            buttonClass = isDisabled 
+              ? "bg-gray-300 text-gray-500 cursor-not-allowed"
+              : "bg-blue-500 hover:bg-blue-600 text-white";
           }
 
           return (
@@ -366,16 +445,16 @@ export default function GamePage({ params: paramsPromise }: { params: Promise<{ 
   useEffect(() => {
     const channel = supabase
       .channel(`game:${params.gameId}`)
-      .on('postgres_changes', { 
-        event: '*', 
-        schema: 'public', 
-        table: 'matches', 
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'matches',
         filter: `id=eq.${params.gameId}`
       }, () => fetchAndSetGameData())
-      .on('postgres_changes', { 
-        event: '*', 
-        schema: 'public', 
-        table: 'match_participants', 
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'match_participants',
         filter: `match_id=eq.${params.gameId}`
       }, () => fetchAndSetGameData())
       .subscribe();
@@ -445,14 +524,14 @@ export default function GamePage({ params: paramsPromise }: { params: Promise<{ 
               ))}
             </div>
           </div>
-          
+         
           {/* Sharing Link */}
           <div className="space-y-2">
             <h3 className="font-semibold">Share Game Link:</h3>
             <div className="flex gap-2">
-              <Input 
-                value={gameUrl} 
-                readOnly 
+              <Input
+                value={gameUrl}
+                readOnly
                 className="flex-1"
               />
               <Button
@@ -472,7 +551,7 @@ export default function GamePage({ params: paramsPromise }: { params: Promise<{ 
               Start Game
             </Button>
           )}
-          
+         
           {!isCreator && gameData.participants.length >= 2 && (
             <div className="text-center text-gray-600">
               Waiting for host to start the game...
